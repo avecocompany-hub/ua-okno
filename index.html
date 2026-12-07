@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Universal Agent · окно владельца v0.1</title>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --ink:#1d1d1b; --mute:#6b6b66; --line:#e3e2dd; --acc:#c2410c; --ok:#15803d; --warn:#b45309; --bad:#b91c1c; --info:#1d4ed8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:10px 16px; background:var(--card); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; }
+  header h1 { font-size:16px; margin:0 8px 0 0; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .seg button { border:0; background:none; padding:6px 10px; cursor:pointer; color:var(--mute); }
+  .seg button.on { background:var(--ink); color:#fff; }
+  .grow { flex:1; }
+  main { display:grid; grid-template-columns: 260px 1fr; min-height: calc(100vh - 52px); }
+  main.single { grid-template-columns: 1fr; }
+  .warnbox { border-color:#fcd34d; background:#fffbeb; } .badbox { border-color:#fca5a5; background:#fef2f2; }
+  nav { border-right:1px solid var(--line); padding:12px; background:#fbfbf9; }
+  nav h3 { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); margin:14px 0 6px; }
+  nav a { display:block; padding:6px 8px; border-radius:6px; color:var(--ink); text-decoration:none; }
+  nav a.off { color:#a3a29c; pointer-events:none; }
+  nav a.cur, nav a:hover { background:#efeee9; }
+  section.ws { padding:16px; overflow:auto; }
+  .tabs { display:flex; gap:4px; flex-wrap:wrap; margin-bottom:12px; }
+  .tabs button { border:1px solid var(--line); background:var(--card); border-radius:999px; padding:6px 12px; cursor:pointer; }
+  .tabs button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:10px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .chip { display:inline-block; font-size:12px; padding:2px 8px; border-radius:999px; background:#efeee9; color:var(--mute); white-space:nowrap; }
+  .chip.PASS { background:#dcfce7; color:var(--ok); } .chip.WAIT_OWNER { background:#ffedd5; color:var(--acc); }
+  .chip.HOLD, .chip.STOPPED, .chip.UNSETTLED { background:#fee2e2; color:var(--bad); }
+  .chip.RUNNING, .chip.BUDGET_RESERVED, .chip.VALIDATING, .chip.COMMITTED { background:#dbeafe; color:var(--info); }
+  .chip.READY, .chip.REWORK { background:#fef3c7; color:var(--warn); }
+  button.act { border:1px solid var(--ink); background:var(--ink); color:#fff; border-radius:8px; padding:7px 12px; cursor:pointer; }
+  button.act.sec { background:#fff; color:var(--ink); }
+  button.act.red { background:var(--bad); border-color:var(--bad); }
+  button.act:disabled { opacity:.4; cursor:not-allowed; }
+  table { border-collapse:collapse; width:100%; }
+  th, td { border-bottom:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; font-size:14px; }
+  th { font-size:12px; color:var(--mute); font-weight:600; }
+  td[contenteditable="true"] { background:#fffbeb; outline:1px dashed var(--warn); }
+  pre.doc { white-space:pre-wrap; background:#fbfbf9; border:1px solid var(--line); border-radius:8px; padding:10px; max-height:60vh; overflow:auto; font: 13px/1.45 ui-monospace, Menlo, monospace; }
+  .mute { color:var(--mute); } .small { font-size:12px; }
+  .kt2 .lang-en {} .kt2.only-ru .lang-en, .kt2.only-en .lang-ru { display:none; }
+  .langtoggle { display:none; }
+  textarea, input[type=email], input[type=text] { width:100%; padding:8px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+  .board td { text-align:center; } .board td:first-child { text-align:left; font-weight:600; }
+  #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:8px 14px; border-radius:8px; display:none; z-index:9; max-width:90vw; }
+  @media (max-width: 760px) {
+    main { grid-template-columns: 1fr; } nav { border-right:0; border-bottom:1px solid var(--line); }
+    .langtoggle { display:inline-flex; } .kt2:not(.only-en) .lang-en { display:none; } .kt2.only-en .lang-ru { display:none; } .kt2.only-en .lang-en { display:table-cell; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Universal Agent</h1>
+  <div class="seg" id="route"><button data-r="block" class="on">Блок → Проект</button><button data-r="project">Проект → Блок</button></div>
+  <span class="grow"></span>
+  <span id="money" class="small mute"></span>
+  <button class="act red" id="stopSeries" style="display:none">STOP серии</button>
+  <span id="who" class="small mute"></span>
+</header>
+<main id="app"><section class="ws"><div class="card">Загрузка…</div></section></main>
+<div id="toast"></div>
+
+<script type="module">
+// UA window v0.1 (07.12: current version re-read, GATE 1 after rework, edit rejection reasons, KT labels, single-column login) — thin client (plan v04 §10, P2-02): reads only ua_ui_* views (RLS), acts only through ua_win_* functions.
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+const CONTRACT = 1;
+const sb = createClient('https://yazdgyblppagxwyazyzu.supabase.co', 'sb_publishable_NIx5s5fLCzoM3lad9nwm0Q_RE2OmDwa');
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const toast = (t, ms = 3500) => { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => (el.style.display = 'none'), ms); };
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
+const STEPS = ['PREFLIGHT', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10', 'C11', 'C12', 'C13'];
+const GATE_OF = {KT1: ['KT1'], KT2: ['GATE1', 'GATE2'], KT3: ['KT3'], KT4: ['GATE3A']};
+const KT_RU = {KT1: 'КТ1 · бриф и решения', KT2: 'КТ2 · текст RU/EN', KT3: 'КТ3 · озвучка', KT4: 'КТ4 · сведённая смысловая подача'};
+const GATE_RU = {KT1: 'КТ1 · бриф и решения', GATE1: 'GATE 1 · линия и хук', GATE2: 'GATE 2 · точная версия RU/EN', KT3: 'КТ3 · озвучка (по языку)', GATE3A: 'КТ4 · смысловая подача'};
+const state = {route: localStorage.getItem('ua.route') || 'block', ws: null, tab: 'wait', workspaces: [], episode: null};
+
+async function call(fn, args) {
+  const {data, error} = await sb.rpc(fn, args);
+  if (error) { toast('Ошибка: ' + (error.message || error.code)); throw error; }
+  return data;
+}
+async function q(view, build = (x) => x) {
+  const {data, error} = await build(sb.from(view).select('*'));
+  if (error) { toast('Ошибка чтения ' + view + ': ' + error.message); return []; }
+  return data || [];
+}
+
+// ---------- auth ----------
+async function boot() {
+  const {data: {session}} = await sb.auth.getSession();
+  if (!session) return loginView();
+  $('#who').innerHTML = esc(session.user.email) + ' · <a href="#" id="out">выйти</a>';
+  $('#out').onclick = async (e) => { e.preventDefault(); await sb.auth.signOut(); location.reload(); };
+  const c = await q('ua_ui_contract');
+  if (!c.length) return noRole(session.user);
+  if (c[0].version !== CONTRACT) toast('Версия контракта окна ' + c[0].version + ' ≠ ' + CONTRACT);
+  state.workspaces = await q('ua_ui_workspaces', (x) => x.order('block_sort').order('project_sort'));
+  if (!state.workspaces.length) return noRole(session.user);
+  const h = new URLSearchParams(location.hash.slice(1));
+  state.ws = h.get('ws') || (state.workspaces.find((w) => w.workspace_active) || {}).block_id;
+  state.tab = h.get('tab') || 'wait';
+  render();
+}
+function loginView() {
+  $('#app').className = 'single';
+  $('#app').innerHTML =`<section class="ws"><div class="card" style="max-width:420px">
+    <h2>Вход</h2><p class="mute">Ссылка для входа придёт на почту владельца.</p>
+    <input type="email" id="em" placeholder="почта" autocomplete="email"><p></p><button class="act" id="go">Получить ссылку</button></div></section>`;
+  $('#go').onclick = async () => {
+    const email = $('#em').value.trim(); if (!email) return;
+    const {error} = await sb.auth.signInWithOtp({email, options: {emailRedirectTo: location.origin + location.pathname}});
+    toast(error ? 'Ошибка: ' + error.message : 'Ссылка отправлена — откройте письмо на этом устройстве', 6000);
+  };
+}
+function noRole(user) {
+  $('#app').className = 'single';
+  $('#app').innerHTML =`<section class="ws"><div class="card"><h2>Вход выполнен, роли пока нет</h2>
+    <p>Аккаунт ${esc(user.email)} ещё не привязан к роли владельца. Напишите Claude: «я вошёл в окно» — роль привяжут один раз.</p></div></section>`;
+}
+
+// ---------- layout ----------
+function render() {
+  location.hash = 'ws=' + (state.ws || '') + '&tab=' + state.tab;
+  document.querySelectorAll('#route button').forEach((b) => b.classList.toggle('on', b.dataset.r === state.route));
+  const groups = {};
+  for (const w of state.workspaces) {
+    const [g, item] = state.route === 'block' ? [w.block_name, w.project_name] : [w.project_name, w.block_name];
+    (groups[g] = groups[g] || []).push({w, item});
+  }
+  const nav = Object.entries(groups).map(([g, list]) => `<h3>${esc(g)}</h3>` + list.map(({w, item}) =>
+    `<a href="#" data-ws="${w.block_id}" class="${w.workspace_active ? '' : 'off'} ${w.block_id === state.ws ? 'cur' : ''}">${esc(item)}${w.workspace_active ? '' : ' · позже'}</a>`).join('')).join('');
+  const cur = state.workspaces.find((w) => w.block_id === state.ws);
+  const tabs = [['wait', 'Ждут вас'], ['board', 'Доска'], ['exchange', 'Обмен C ↔ G'], ['materials', 'Материалы'], ['money', 'Расходы'], ['journal', 'Журнал']];
+  $('#app').className = '';
+  $('#app').innerHTML = `<nav>${nav}</nav><section class="ws">
+    <div class="row" style="margin-bottom:10px"><h2 style="margin:0">${cur ? esc(cur.project_name + ' · ' + cur.block_name) : 'Выберите рабочее пространство'}</h2></div>
+    <div class="tabs">${tabs.map(([k, t]) => `<button data-t="${k}" class="${state.tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+    <div id="pane"><div class="card mute">Загрузка…</div></div></section>`;
+  document.querySelectorAll('nav a[data-ws]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); state.ws = a.dataset.ws; render(); }));
+  document.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => { state.tab = b.dataset.t; render(); }));
+  $('#stopSeries').style.display = cur && cur.workspace_active ? '' : 'none';
+  if (cur && cur.workspace_active) ({wait: paneWait, board: paneBoard, exchange: paneExchange, materials: paneMaterials, money: paneMoney, journal: paneJournal})[state.tab]();
+  else $('#pane').innerHTML = '<div class="card mute">Это рабочее пространство подключится позже.</div>';
+  moneyBar();
+}
+document.querySelectorAll('#route button').forEach((b) => (b.onclick = () => { state.route = b.dataset.r; localStorage.setItem('ua.route', state.route); render(); }));
+$('#stopSeries').onclick = async () => {
+  const cur = state.workspaces.find((w) => w.block_id === state.ws);
+  if (!confirm('Остановить всю серию «' + cur.block_name + '» проекта ' + cur.project_name + '? Новые операции не начнутся.')) return;
+  const r = await call('ua_win_stop', {p_project_id: cur.project_id, p_block_id: cur.block_id, p_episode_id: null, p_reason: 'STOP из окна'});
+  toast('STOP: остановлено заданий ' + r.tasks_stopped); render();
+};
+async function moneyBar() {
+  const b = await q('ua_ui_budgets', (x) => x.eq('block_id', state.ws || '00000000-0000-0000-0000-000000000000'));
+  $('#money').textContent = b.filter((x) => +x.limit_usd > 0).map((x) => `${x.title}: $${(+x.spent_usd).toFixed(2)} + резерв $${(+x.reserved_usd).toFixed(2)} из $${(+x.limit_usd).toFixed(0)}`).join(' · ');
+}
+
+// ---------- panes ----------
+async function paneWait() {
+  const rows = await q('ua_ui_waiting', (x) => x.eq('block_id', state.ws).order('updated_at', {ascending: false}));
+  const stops = await q('stops', (x) => x.is('released_at', null));
+  let html = '';
+  if (stops.length) html += `<div class="card"><b>Активные STOP:</b> ` + stops.map((s) => `<span class="chip HOLD">${esc(s.reason || 'STOP')}</span> <button class="act sec" data-resume="${s.id}">Возобновить</button>`).join(' ') + '</div>';
+  if (!rows.length) html += '<div class="card mute">Сейчас ничего не ждёт вашего решения.</div>';
+  for (const r of rows) {
+    html += `<div class="card"><div class="row"><b>${esc(r.episode || '')} · ${esc(r.step_code)}</b><span class="chip ${r.status}">${r.status}</span>
+      ${r.approval_required ? `<span class="chip">${esc(KT_RU[r.approval_required] || r.approval_required)}</span>` : ''}<span class="grow"></span>
+      ${r.status === 'WAIT_OWNER' ? `<button class="act" data-open="${r.task_id}">Открыть</button>` : ''}</div>
+      ${r.status !== 'WAIT_OWNER' ? `<p class="small">${esc(r.status_reason || '')}</p>${r.hold_action ? `<p class="small"><b>Нужно:</b> ${esc(r.hold_action)}</p>` : ''}` : ''}
+      <div id="kt-${r.task_id}"></div></div>`;
+  }
+  $('#pane').innerHTML = html;
+  document.querySelectorAll('[data-resume]').forEach((b) => (b.onclick = async () => { await call('ua_win_resume', {p_stop_id: b.dataset.resume}); toast('Возобновлено'); render(); }));
+  document.querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => openGate(rows.find((r) => r.task_id === b.dataset.open))));
+}
+
+function editReasons(a) {
+  const c = (a.checks || {}).edit_checks || {};
+  const f = [...(c.code_findings || []), ...(c.delta_findings || [])].map((x) => '· ' + esc(x.text));
+  return f.length ? f.join('<br>') : 'Причины — во вкладке «Журнал».';
+}
+
+function parseLines(body) {
+  const m = /```json\s*\n([\s\S]*?)\n```/.exec(body || '');
+  if (!m) return null;
+  try { const d = JSON.parse(m[1]); return Array.isArray(d.lines) ? d : null; } catch { return null; }
+}
+
+async function openGate(r) {
+  const box = $('#kt-' + r.task_id);
+  const [task] = await q('tasks', (x) => x.eq('id', r.task_id));
+  const arts = await q('artifacts', (x) => x.eq('task_id', r.task_id).order('version', {ascending: false}));
+  const decs = await q('decisions', (x) => x.eq('task_id', r.task_id).order('decided_at'));
+  const cand = arts.find((a) => a.id === task.result_artifact_id) || arts[0];   // current version: re-read from the task every time
+  const drafts = arts.filter((a) => a.status === 'DRAFT' && a.source === 'owner_edit' && a.version > cand.version);
+  const rejected = arts.find((a) => a.status === 'REJECTED' && a.source === 'owner_edit' && a.version > cand.version);
+  const lastRework = decs.filter((d) => d.decision === 'rework').map((d) => d.decided_at).sort().pop() || '';
+  if (task.approval_required === 'KT3') return openKT3(r, box, arts, decs);
+  const gates = GATE_OF[task.approval_required] || [];
+  const done = new Set(decs.filter((d) => d.decision === 'approve' && d.decided_at > lastRework).map((d) => d.gate));   // after a rework GATE 1 is needed again
+  const req = {}; gates.forEach((g) => (req[g] = uuid())); const reqRework = uuid(), reqEdit = uuid();
+  const lines = task.approval_required === 'KT2' ? parseLines(cand.body) : null;
+  let view;
+  if (lines) {
+    view = `<div class="row langtoggle seg" id="lt-${r.task_id}"><button data-l="ru" class="on">RU</button><button data-l="en">EN</button></div>
+      <table class="kt2" id="tbl-${r.task_id}"><tr><th>#</th><th class="lang-ru">RU</th><th class="lang-en">EN</th><th>Комментарий к строке</th></tr>` +
+      lines.lines.map((L) => `<tr data-n="${L.n}"><td>${L.n}</td><td class="lang-ru" data-k="ru">${esc(L.ru)}</td><td class="lang-en" data-k="en">${esc(L.en)}</td>
+        <td><input type="text" data-c="${L.n}" placeholder="что изменить"></td></tr>`).join('') + '</table>';
+  } else view = `<pre class="doc">${esc(cand.body)}</pre>`;
+  const verified = cand.status === 'VERIFIED';
+  box.innerHTML = `<p class="small mute">Версия v${cand.version} · ${esc(cand.status)} · sha256 ${esc(cand.sha256.slice(0, 12))}… ${cand.drive_file_id ? `· <a target="_blank" href="https://drive.google.com/file/d/${esc(cand.drive_file_id)}/view">файл на Диске</a>` : ''}</p>
+    ${drafts.length ? `<p class="small" style="color:var(--warn)">Ваша правка v${drafts[0].version} на проверке (код + дельта-аудит ChatGPT). GATE 2 станет доступен после проверки.</p>` : ''}
+    ${rejected && !drafts.length ? `<div class="card badbox small"><b>Ваша правка v${rejected.version} не прошла проверку.</b> Текущая версия — v${cand.version}.<br>${editReasons(rejected)}</div>` : ''}
+    ${view}
+    <p></p><textarea id="cm-${r.task_id}" rows="2" placeholder="Общий комментарий (можно диктовкой)"></textarea><p></p>
+    <div class="row">${gates.map((g, i) => {
+      const prevOk = i === 0 || done.has(gates[i - 1]);
+      const dis = done.has(g) || !prevOk || !verified;
+      return `<button class="act" data-gate="${g}" ${dis ? 'disabled' : ''}>${done.has(g) ? '✓ ' : ''}Утверждаю: ${GATE_RU[g]}</button>`;
+    }).join('')}
+    <button class="act sec" data-rework>Вернуть строки на доработку</button>
+    ${lines ? `<button class="act sec" data-edit>Править сам</button><button class="act sec" data-save style="display:none">Сохранить как новую версию</button>` : ''}</div>`;
+  const comment = () => {
+    const per = [...box.querySelectorAll('input[data-c]')].filter((i) => i.value.trim()).map((i) => `строка ${i.dataset.c}: ${i.value.trim()}`);
+    return [...per, $('#cm-' + r.task_id).value.trim()].filter(Boolean).join('\n');
+  };
+  box.querySelectorAll('[data-gate]').forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    const res = await call('ua_win_decide', {p_request_id: req[b.dataset.gate], p_task_id: r.task_id, p_gate: b.dataset.gate, p_artifact_id: cand.id,
+      p_artifact_sha256: cand.sha256, p_decision: 'approve', p_comment: comment() || null});
+    toast(res.repeat ? 'Решение уже записано' : 'Записано: ' + GATE_RU[b.dataset.gate]); openGate(r);
+  }));
+  box.querySelector('[data-rework]').onclick = async () => {
+    const c = comment(); if (!c) return toast('Напишите, что изменить (у строки или общим комментарием)');
+    await call('ua_win_decide', {p_request_id: reqRework, p_task_id: r.task_id, p_gate: gates[0] || 'GATE1', p_artifact_id: cand.id,
+      p_artifact_sha256: cand.sha256, p_decision: 'rework', p_comment: c});
+    toast(task.approval_required === 'KT2' ? 'Замечания ушли: С7 (свод, Claude) → С8 (аудит) → снова КТ2, GATE 1 заново' : 'Отправлено на доработку', 6000); render();
+  };
+  const ed = box.querySelector('[data-edit]'), sv = box.querySelector('[data-save]');
+  if (ed) ed.onclick = () => { box.querySelectorAll('td[data-k]').forEach((td) => td.setAttribute('contenteditable', 'true')); ed.style.display = 'none'; sv.style.display = ''; };
+  if (sv) sv.onclick = async () => {
+    const d = JSON.parse(JSON.stringify(lines)); let changedTts = 0;
+    box.querySelectorAll('tr[data-n]').forEach((tr) => {
+      const L = d.lines.find((x) => String(x.n) === tr.dataset.n);
+      tr.querySelectorAll('td[data-k]').forEach((td) => { const k = td.dataset.k, v = td.textContent.trim(); if (L[k] !== v) { L[k] = v; L[k + '_tts'] = v; changedTts++; } });
+    });
+    const nb = cand.body.replace(/```json\s*\n[\s\S]*?\n```/, '```json\n' + JSON.stringify(d, null, 1) + '\n```');
+    if (nb === cand.body) return toast('Изменений нет');
+    const res = await call('ua_win_propose_edit', {p_request_id: reqEdit, p_task_id: r.task_id, p_base_artifact: cand.id, p_base_sha256: cand.sha256, p_new_body: nb, p_comment: comment() || null});
+    toast('Новая версия v' + (res.version || '') + ' отправлена на проверку' + (changedTts ? ' · в изменённых строках озвучка = новый текст, теги пауз сброшены' : ''), 6000); openGate(r);
+  };
+  const lt = $('#lt-' + r.task_id);
+  if (lt) lt.querySelectorAll('button').forEach((b) => (b.onclick = () => {
+    lt.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    const t = $('#tbl-' + r.task_id); t.classList.toggle('only-en', b.dataset.l === 'en');
+  }));
+}
+
+async function openKT3(r, box, arts, decs) {
+  const byLang = {};
+  for (const a of arts) if (a.status === 'VERIFIED' || a.status === 'APPROVED') if (!byLang[a.lang] || byLang[a.lang].version < a.version) byLang[a.lang] = a;
+  const req = {}; Object.keys(byLang).forEach((l) => (req[l] = uuid())); const reqRework = uuid();
+  box.innerHTML = Object.entries(byLang).map(([l, a]) => `<div class="card"><div class="row"><b>${esc(String(l).toUpperCase())}</b>
+      <span class="chip ${a.status === 'APPROVED' ? 'PASS' : ''}">${esc(a.status)}</span><span class="small mute">v${a.version} · sha ${esc(a.sha256.slice(0, 12))}…</span>
+      ${a.drive_file_id ? `<a target="_blank" href="https://drive.google.com/file/d/${esc(a.drive_file_id)}/view">файл</a>` : ''}<span class="grow"></span>
+      ${a.status === 'APPROVED' ? '✓ утверждено' : `<button class="act" data-l="${esc(l)}">Утверждаю: КТ3 · ${esc(String(l).toUpperCase())}</button>`}</div>
+      <pre class="doc">${esc(a.body)}</pre></div>`).join('') +
+    `<textarea id="cm-${r.task_id}" rows="2" placeholder="Что изменить в озвучке"></textarea><p></p><button class="act sec" data-rework>Вернуть на доработку</button>`;
+  box.querySelectorAll('[data-l]').forEach((b) => (b.onclick = async () => {
+    const a = byLang[b.dataset.l]; b.disabled = true;
+    await call('ua_win_decide', {p_request_id: req[b.dataset.l], p_task_id: r.task_id, p_gate: 'KT3', p_artifact_id: a.id, p_artifact_sha256: a.sha256, p_decision: 'approve', p_comment: null});
+    toast('КТ3 ' + b.dataset.l.toUpperCase() + ' утверждено'); render();
+  }));
+  box.querySelector('[data-rework]').onclick = async () => {
+    const c = $('#cm-' + r.task_id).value.trim(); if (!c) return toast('Напишите, что изменить');
+    const a = Object.values(byLang)[0] || arts[0];
+    await call('ua_win_decide', {p_request_id: reqRework, p_task_id: r.task_id, p_gate: 'KT3', p_artifact_id: a.id, p_artifact_sha256: a.sha256, p_decision: 'rework', p_comment: c});
+    toast('Отправлено на доработку'); render();
+  };
+}
+
+async function paneBoard() {
+  const rows = await q('ua_ui_episode_board', (x) => x.eq('block_id', state.ws).order('episode').order('step_sort'));
+  const eps = [...new Set(rows.map((r) => r.episode))];
+  if (!eps.length) return ($('#pane').innerHTML = '<div class="card mute">Эпизоды ещё не поставлены в работу.</div>');
+  const cell = (ep, st) => rows.filter((r) => r.episode === ep && r.step_code === st)
+    .map((r) => `<span class="chip ${r.status}" title="${esc((r.status_reason || '') + (r.hold_action ? ' · нужно: ' + r.hold_action : ''))}">${esc(r.status)}</span>`).join('<br>');
+  $('#pane').innerHTML = `<div class="card" style="overflow:auto"><table class="board"><tr><th>Эпизод</th>${STEPS.map((s) => `<th>${s}</th>`).join('')}<th></th></tr>` +
+    eps.map((ep) => `<tr><td>${esc(ep)}</td>${STEPS.map((s) => `<td>${cell(ep, s)}</td>`).join('')}
+      <td><button class="act red" data-stop-ep="${esc(rows.find((r) => r.episode === ep).episode_id)}" title="STOP эпизода">STOP</button></td></tr>`).join('') + '</table></div>';
+  document.querySelectorAll('[data-stop-ep]').forEach((b) => (b.onclick = async () => {
+    const cur = state.workspaces.find((w) => w.block_id === state.ws);
+    if (!confirm('Остановить этот эпизод? Остальные продолжат работу.')) return;
+    const r = await call('ua_win_stop', {p_project_id: cur.project_id, p_block_id: cur.block_id, p_episode_id: b.dataset.stopEp, p_reason: 'STOP эпизода из окна'});
+    toast('STOP эпизода: остановлено ' + r.tasks_stopped); render();
+  }));
+}
+
+async function paneExchange() {
+  const rows = await q('ua_ui_exchange', (x) => x.eq('block_id', state.ws).order('id', {ascending: false}).limit(80));
+  if (!rows.length) return ($('#pane').innerHTML = '<div class="card mute">Обмена пока не было.</div>');
+  const AUTH = {claude: 'Claude', chatgpt: 'ChatGPT', orchestrator: 'n8n (пакет задания)', code: 'код', owner: 'владелец'};
+  $('#pane').innerHTML = rows.map((m) => `<div class="card"><div class="row"><b>${esc(AUTH[m.author] || m.author)}</b><span class="chip">${esc(m.kind)}</span>
+    <span class="chip">${esc(m.step_code || '')}</span>${m.isolation_group ? `<span class="chip">изоляция ${esc(m.isolation_group)}</span>` : ''}
+    ${m.actual_usd != null ? `<span class="chip">$${(+m.actual_usd).toFixed(4)}</span>` : ''}<span class="grow"></span>
+    <span class="small mute">${new Date(m.created_at).toLocaleString('ru-RU')} · sha ${esc(m.sha256.slice(0, 10))}…</span></div>
+    <p class="small">${esc(m.preview)}${m.body_chars > 400 ? '…' : ''}</p>${m.body_chars > 400 ? `<button class="act sec" data-full="${m.id}">Полностью (${m.body_chars} зн.)</button>` : ''}<div id="full-${m.id}"></div></div>`).join('');
+  document.querySelectorAll('[data-full]').forEach((b) => (b.onclick = async () => {
+    const [m] = await q('exchange_messages', (x) => x.eq('id', b.dataset.full));
+    $('#full-' + b.dataset.full).innerHTML = `<pre class="doc">${esc(m.body)}</pre>`; b.remove();
+  }));
+}
+
+async function paneMaterials() {
+  const rows = await q('ua_ui_materials', (x) => x.eq('block_id', state.ws).order('created_at', {ascending: false}).limit(200));
+  if (!rows.length) return ($('#pane').innerHTML = '<div class="card mute">Материалов пока нет.</div>');
+  $('#pane').innerHTML = `<div class="card"><table><tr><th>Категория</th><th>Документ</th><th>Версия</th><th>Сверка</th><th></th></tr>` + rows.map((d) =>
+    `<tr><td>${esc(d.category)}</td><td>${esc(d.title)}</td><td>${esc(d.version)}</td><td>${d.verified_copy ? '✅ sha256' : '<span class="mute">не сверено</span>'}</td>
+     <td>${d.drive_file_id ? `<a target="_blank" href="https://drive.google.com/file/d/${esc(d.drive_file_id)}/view">Диск</a>` : ''}
+     ${d.artifact_id ? ` · <a href="#" data-art="${d.artifact_id}">читать</a>` : ''}</td></tr>`).join('') + '</table><div id="artview"></div></div>';
+  document.querySelectorAll('[data-art]').forEach((a) => (a.onclick = async (e) => {
+    e.preventDefault(); const [x] = await q('artifacts', (y) => y.eq('id', a.dataset.art));
+    $('#artview').innerHTML = `<h3>${esc(x.file_name)}</h3><pre class="doc">${esc(x.body)}</pre>`;
+  }));
+}
+
+async function paneMoney() {
+  const b = await q('ua_ui_budgets', (x) => x.eq('block_id', state.ws));
+  const goReq = {};
+  $('#pane').innerHTML = b.map((x) => { goReq[x.budget_id] = uuid(); return `<div class="card"><div class="row"><b>${esc(x.title)}</b><span class="grow"></span>
+    ${+x.limit_usd > 0 ? (x.go_granted ? '<span class="chip PASS">GO дан</span>' : `<button class="act" data-go="${x.budget_id}">Дать GO на платный запуск</button>`) : '<span class="chip">без денег</span>'}</div>
+    <p>Факт <b>$${(+x.spent_usd).toFixed(4)}</b> · резерв $${(+x.reserved_usd).toFixed(4)} · остаток <b>$${(+x.remaining_usd).toFixed(4)}</b> из $${(+x.limit_usd).toFixed(2)}
+    ${x.warned_at ? ' · <span style="color:var(--warn)">80 % достигнуто</span>' : ''}</p></div>`; }).join('');
+  document.querySelectorAll('[data-go]').forEach((btn) => (btn.onclick = async () => {
+    const x = b.find((y) => y.budget_id === btn.dataset.go);
+    if (!confirm(`Разрешить платные вызовы по бюджету «${x.title}» в пределах $${(+x.limit_usd).toFixed(2)}?`)) return;
+    await call('ua_win_go', {p_request_id: goReq[x.budget_id], p_budget_id: x.budget_id, p_note: 'GO из окна'}); toast('GO записан'); render();
+  }));
+}
+
+async function paneJournal() {
+  const rows = await q('events', (x) => x.order('seq', {ascending: false}).limit(120));
+  $('#pane').innerHTML = `<div class="card"><table><tr><th>Когда</th><th>Кто</th><th>Что</th><th>Детали</th></tr>` + rows.map((e) =>
+    `<tr><td class="small">${new Date(e.ts).toLocaleString('ru-RU')}</td><td class="small">${esc(e.actor)}</td><td>${esc(e.kind)}</td><td class="small mute">${esc(JSON.stringify(e.payload).slice(0, 160))}</td></tr>`).join('') + '</table></div>';
+}
+
+sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') boot(); });
+boot();
+</script>
+</body>
+</html>
